@@ -1,0 +1,138 @@
+//@version=5
+indicator("VEERA'S INDICATOR V2", overlay=true)
+
+// ══════════════════════════════════════════════════════════════
+// CORE SETTINGS (Same as Original)
+// ══════════════════════════════════════════════════════════════
+maLength = input.int(20, title="Hull MA Length", minval=1, group="Core Settings")
+src = input(close, title="Source", group="Core Settings")
+fastMA = input.int(12, title="MACD Fast Length", minval=2, group="Core Settings")
+slowMA = input.int(26, title="MACD Slow Length", minval=7, group="Core Settings")
+signalLength = input.int(9, title="MACD Signal Length", minval=1, group="Core Settings")
+
+// ══════════════════════════════════════════════════════════════
+// FILTER SETTINGS
+// ══════════════════════════════════════════════════════════════
+
+// --- ADX Trend Strength Filter ---
+useAdxFilter = input.bool(true, title="Enable ADX Filter", group="ADX Filter", tooltip="Blocks signals in sideways/choppy markets")
+adxLength = input.int(14, title="ADX Length", minval=1, group="ADX Filter")
+adxThreshold = input.float(20.0, title="ADX Minimum Threshold", minval=1, step=1, group="ADX Filter", tooltip="Higher = only trade in stronger trends. 20-25 recommended")
+
+// --- Cooldown Period ---
+useCooldown = input.bool(true, title="Enable Cooldown Period", group="Cooldown Filter", tooltip="Minimum bars between consecutive signals")
+cooldownBars = input.int(5, title="Minimum Bars Between Signals", minval=1, group="Cooldown Filter", tooltip="Prevents rapid-fire signal clusters")
+
+// --- ATR Movement Filter ---
+useAtrFilter = input.bool(true, title="Enable ATR Movement Filter", group="ATR Filter", tooltip="Requires meaningful price movement before signaling")
+atrLength = input.int(14, title="ATR Length", minval=1, group="ATR Filter")
+atrMultiplier = input.float(0.5, title="ATR Multiplier", minval=0.1, step=0.1, group="ATR Filter", tooltip="Hull MA must move this many ATRs since last signal")
+
+// --- Volume Confirmation ---
+useVolumeFilter = input.bool(true, title="Enable Volume Filter", group="Volume Filter", tooltip="Requires above-average volume for signal confirmation")
+volumePeriod = input.int(20, title="Volume SMA Period", minval=1, group="Volume Filter")
+volumeMultiplier = input.float(1.2, title="Volume Multiplier", minval=0.5, step=0.1, group="Volume Filter", tooltip="Volume must be this many times the average")
+
+// --- Higher Timeframe Confirmation ---
+useHtfFilter = input.bool(false, title="Enable HTF Trend Filter", group="HTF Filter", tooltip="Aligns signals with higher timeframe trend direction")
+htfTimeframe = input.timeframe("60", title="Higher Timeframe", group="HTF Filter", tooltip="e.g. 60 = 1 hour, D = Daily")
+
+// ══════════════════════════════════════════════════════════════
+// CORE CALCULATIONS (Same as Original)
+// ══════════════════════════════════════════════════════════════
+
+// Hull MA Calculation
+hullMA = ta.wma(2 * ta.wma(src, maLength / 2) - ta.wma(src, maLength), math.round(math.sqrt(maLength)))
+
+// Trend Detection
+trendUp = hullMA > hullMA[1]
+trendDown = hullMA < hullMA[1]
+trendChangeUp = trendUp and not trendUp[1]
+trendChangeDown = trendDown and not trendDown[1]
+
+// MACD Confirmation
+[macdLine, signalLine, _] = ta.macd(close, fastMA, slowMA, signalLength)
+macdBullish = macdLine > macdLine[1]
+macdBearish = macdLine < macdLine[1]
+
+// Base Signal Logic (same as original)
+buyCondition = trendChangeUp and macdBullish
+sellCondition = trendChangeDown and macdBearish
+
+// ══════════════════════════════════════════════════════════════
+// FILTER CALCULATIONS
+// ══════════════════════════════════════════════════════════════
+
+// --- ADX Filter ---
+adxValue = ta.rma(math.abs(ta.change(ta.rma(close, adxLength))), adxLength)
+
+// Using Pine's built-in DMI for ADX
+[diPlus, diMinus, adx] = ta.dmi(adxLength, adxLength)
+adxOK = not useAdxFilter or adx > adxThreshold
+
+// --- Cooldown Filter ---
+var int lastSignalBarIndex = 0
+cooldownOK = not useCooldown or (bar_index - lastSignalBarIndex >= cooldownBars)
+
+// --- ATR Movement Filter ---
+atrValue = ta.atr(atrLength)
+var float hullAtLastSignal = na
+hullMovement = math.abs(hullMA - nz(hullAtLastSignal, hullMA))
+atrOK = not useAtrFilter or na(hullAtLastSignal) or hullMovement >= atrValue * atrMultiplier
+
+// --- Volume Filter ---
+avgVolume = ta.sma(volume, volumePeriod)
+volumeOK = not useVolumeFilter or volume >= avgVolume * volumeMultiplier
+
+// --- HTF Filter ---
+htfHullMA = request.security(syminfo.tickerid, htfTimeframe, hullMA, lookahead=barmerge.lookahead_off)
+htfTrendUp = request.security(syminfo.tickerid, htfTimeframe, hullMA > hullMA[1], lookahead=barmerge.lookahead_off)
+htfBuyOK = not useHtfFilter or htfTrendUp
+htfSellOK = not useHtfFilter or not htfTrendUp
+
+// ══════════════════════════════════════════════════════════════
+// FILTERED SIGNAL LOGIC
+// ══════════════════════════════════════════════════════════════
+
+// All filters must pass
+filteredBuy = buyCondition and adxOK and cooldownOK and atrOK and volumeOK and htfBuyOK
+filteredSell = sellCondition and adxOK and cooldownOK and atrOK and volumeOK and htfSellOK
+
+// Prevent consecutive same-direction signals
+var int lastSignal = 0  // 0=none, 1=buy, -1=sell
+
+buySignal = filteredBuy and lastSignal != 1
+sellSignal = filteredSell and lastSignal != -1
+
+// Update state on signal
+if buySignal
+    lastSignal := 1
+    lastSignalBarIndex := bar_index
+    hullAtLastSignal := hullMA
+
+if sellSignal
+    lastSignal := -1
+    lastSignalBarIndex := bar_index
+    hullAtLastSignal := hullMA
+
+// ══════════════════════════════════════════════════════════════
+// PLOTTING
+// ══════════════════════════════════════════════════════════════
+
+// Hull MA with trend color
+maColor = trendUp ? color.green : color.red
+plot(hullMA, color=maColor, linewidth=3, title="Hull MA Trend")
+
+// Buy/Sell Signal Labels
+plotshape(buySignal, title="BUY", text="BUY", location=location.belowbar, style=shape.labelup, size=size.normal, color=color.new(color.green, 0), textcolor=color.white)
+plotshape(sellSignal, title="SELL", text="SELL", location=location.abovebar, style=shape.labeldown, size=size.normal, color=color.new(color.red, 0), textcolor=color.white)
+
+// Trend Background
+bgColor = trendUp ? color.new(color.green, 90) : color.new(color.red, 90)
+bgcolor(bgColor, title="Trend Background")
+
+// ══════════════════════════════════════════════════════════════
+// ALERTS
+// ══════════════════════════════════════════════════════════════
+alertcondition(buySignal, title="Buy Alert", message="V2 BUY Signal - Filtered")
+alertcondition(sellSignal, title="Sell Alert", message="V2 SELL Signal - Filtered")

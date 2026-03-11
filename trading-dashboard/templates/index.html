@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>VEERA'S TRADING COMMAND CENTER</title>
+    <link rel="stylesheet" href="/static/css/style.css">
+    <script src="https://unpkg.com/lightweight-charts@4.1.0/dist/lightweight-charts.standalone.production.js"></script>
+</head>
+<body>
+    <!-- HEADER -->
+    <header class="header">
+        <div class="header-left">
+            <h1 class="logo">VEERA'S COMMAND CENTER</h1>
+        </div>
+        <nav class="nav">
+            <button class="nav-btn active" data-view="home">Dashboard</button>
+            <button class="nav-btn" data-view="scanner">Scanner</button>
+            <button class="nav-btn" data-view="chart">Charts</button>
+            <button class="nav-btn" data-view="watchlist">Watchlist</button>
+            <button class="nav-btn" data-view="agents">Agents</button>
+            <button class="nav-btn" data-view="chat">Chat</button>
+        </nav>
+        <div class="header-right">
+            <input type="text" id="stock-search" class="search-input" placeholder="Search stock... (e.g. RELIANCE.NS)">
+            <div id="search-results" class="search-dropdown"></div>
+        </div>
+    </header>
+
+    <!-- MAIN CONTENT -->
+    <main class="main">
+
+        <!-- HOME VIEW -->
+        <section id="view-home" class="view active">
+            <div class="market-cards" id="market-cards">
+                <div class="card loading">Loading market data...</div>
+            </div>
+
+            <div class="grid-2col">
+                <div class="panel">
+                    <h2 class="panel-title">Top Gainers</h2>
+                    <table class="data-table" id="gainers-table">
+                        <thead><tr><th>Symbol</th><th>Price</th><th>Change%</th></tr></thead>
+                        <tbody><tr><td colspan="3" class="loading">Loading...</td></tr></tbody>
+                    </table>
+                </div>
+                <div class="panel">
+                    <h2 class="panel-title">Top Losers</h2>
+                    <table class="data-table" id="losers-table">
+                        <thead><tr><th>Symbol</th><th>Price</th><th>Change%</th></tr></thead>
+                        <tbody><tr><td colspan="3" class="loading">Loading...</td></tr></tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="panel">
+                <h2 class="panel-title">Active Signals</h2>
+                <div id="active-signals" class="signal-list">
+                    <p class="muted">No signals yet. Scanner will run automatically.</p>
+                </div>
+            </div>
+
+            <div class="panel">
+                <h2 class="panel-title">Agent Activity</h2>
+                <div id="home-agent-log" class="agent-log-mini"></div>
+            </div>
+        </section>
+
+        <!-- SCANNER VIEW -->
+        <section id="view-scanner" class="view">
+            <div class="scanner-controls">
+                <select id="scan-universe" class="select">
+                    <option value="Nifty 50">Nifty 50</option>
+                    <option value="S&P 500 Top 50">S&P 500 Top 50</option>
+                </select>
+                <select id="scan-interval" class="select">
+                    <option value="15m">15 Min</option>
+                    <option value="1h">1 Hour</option>
+                    <option value="1d" selected>1 Day</option>
+                </select>
+                <button id="scan-btn" class="btn btn-primary">Scan Now</button>
+                <span id="scan-status" class="muted"></span>
+            </div>
+
+            <div class="panel">
+                <h2 class="panel-title">Scan Results</h2>
+                <table class="data-table" id="scan-results-table">
+                    <thead>
+                        <tr>
+                            <th>Symbol</th><th>Price</th><th>Change%</th>
+                            <th>Signal</th><th>Score</th><th>Strength</th>
+                        </tr>
+                    </thead>
+                    <tbody id="scan-results-body">
+                        <tr><td colspan="6" class="muted">Click "Scan Now" to find signals</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- CHART VIEW -->
+        <section id="view-chart" class="view">
+            <div class="chart-controls">
+                <input type="text" id="chart-symbol-input" class="input" placeholder="Symbol (e.g. RELIANCE.NS)" value="RELIANCE.NS">
+                <button id="chart-load-btn" class="btn btn-primary">Load</button>
+                <div class="timeframe-btns">
+                    <button class="tf-btn" data-tf="5m">5m</button>
+                    <button class="tf-btn" data-tf="15m">15m</button>
+                    <button class="tf-btn" data-tf="1h">1h</button>
+                    <button class="tf-btn active" data-tf="1d">1D</button>
+                </div>
+            </div>
+
+            <div class="chart-layout">
+                <div class="chart-main">
+                    <div id="chart-container" class="chart-container"></div>
+                </div>
+                <div class="chart-sidebar">
+                    <div class="panel">
+                        <h3 class="panel-title" id="chart-stock-name">Stock Info</h3>
+                        <div id="chart-stock-info" class="stock-info">
+                            <p class="muted">Load a stock to see info</p>
+                        </div>
+                    </div>
+                    <div class="panel">
+                        <h3 class="panel-title">Filter Dashboard</h3>
+                        <div id="filter-dashboard" class="filter-dash">
+                            <p class="muted">Load a stock to see filters</p>
+                        </div>
+                    </div>
+                    <div class="panel">
+                        <h3 class="panel-title">News</h3>
+                        <div id="chart-news" class="news-list">
+                            <p class="muted">Load a stock to see news</p>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- WATCHLIST VIEW -->
+        <section id="view-watchlist" class="view">
+            <div class="watchlist-controls">
+                <input type="text" id="watchlist-add-input" class="input" placeholder="Add symbol (e.g. AAPL)">
+                <button id="watchlist-add-btn" class="btn btn-primary">Add</button>
+            </div>
+            <div class="panel">
+                <table class="data-table" id="watchlist-table">
+                    <thead>
+                        <tr><th>Symbol</th><th>Price</th><th>Change%</th><th>Signal</th><th></th></tr>
+                    </thead>
+                    <tbody id="watchlist-body">
+                        <tr><td colspan="5" class="loading">Loading watchlist...</td></tr>
+                    </tbody>
+                </table>
+            </div>
+        </section>
+
+        <!-- AGENTS VIEW -->
+        <section id="view-agents" class="view">
+            <div class="grid-2col">
+                <div class="panel">
+                    <h2 class="panel-title">Agent Status</h2>
+                    <div id="agent-status-cards" class="agent-cards"></div>
+                </div>
+                <div class="panel">
+                    <h2 class="panel-title">Controls</h2>
+                    <button id="agents-scan-btn" class="btn btn-primary" style="margin-bottom:10px">Trigger Scanner Now</button>
+                    <button id="agents-news-btn" class="btn btn-secondary">Trigger News Fetch</button>
+                </div>
+            </div>
+            <div class="panel">
+                <h2 class="panel-title">Agent Log</h2>
+                <div id="agent-log" class="agent-log"></div>
+            </div>
+        </section>
+
+        <!-- CHAT VIEW -->
+        <section id="view-chat" class="view">
+            <div class="chat-wrapper">
+                <div class="chat-messages" id="chat-messages">
+                    <div class="chat-welcome">
+                        <h2>VEERA'S Trading Assistant</h2>
+                        <p>Ask me anything about stocks, signals, or market analysis.</p>
+                        <div class="chat-suggestions">
+                            <button class="chat-suggestion" onclick="sendSuggestion('Scan Nifty 50 for buy signals')">Scan Nifty 50 for buy signals</button>
+                            <button class="chat-suggestion" onclick="sendSuggestion('What is the price of RELIANCE.NS?')">Price of RELIANCE.NS</button>
+                            <button class="chat-suggestion" onclick="sendSuggestion('Run indicator on INFY.NS')">Analyze INFY.NS</button>
+                            <button class="chat-suggestion" onclick="sendSuggestion('Show me top gainers today')">Top gainers today</button>
+                        </div>
+                    </div>
+                </div>
+                <div class="chat-input-area">
+                    <input type="text" id="chat-input" class="input chat-input-box" placeholder="Ask about stocks, signals, news...">
+                    <button id="chat-send-btn" class="btn btn-primary">Send</button>
+                </div>
+            </div>
+        </section>
+
+    </main>
+
+    <script src="/static/js/chart.js"></script>
+    <script src="/static/js/app.js"></script>
+</body>
+</html>

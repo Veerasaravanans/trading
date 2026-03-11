@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "veera-trading": {
+      "type": "stdio",
+      "command": "python",
+      "args": ["c:/Users/vese300082/candle/trading-dashboard/mcp_trading_server.py"]
+    }
+  }
+}

@@ -1,0 +1,80 @@
+//@version=5
+strategy("VEERA'S INSTITUTIONAL STRATEGY", overlay=true, initial_capital=10000, default_qty_type=strategy.percent_of_equity, default_qty_value=100)
+
+// ==========================================
+// === INPUTS ===
+// ==========================================
+// Hull MA Inputs
+maLength = input.int(20, title="Hull MA Length", minval=1)
+src = input(close, title="Source")
+
+// MACD Inputs
+fastMA = input.int(12, title="MACD Fast Length", minval=2)
+slowMA = input.int(26, title="MACD Slow Length", minval=7)
+signalLength = input.int(9, title="MACD Signal Length", minval=1)
+
+// Strategy Targets (Your 15% Profit / 5% Stop Loss)
+tpPercent = input.float(15.0, title="Take Profit %", step=0.1) / 100
+slPercent = input.float(5.0, title="Stop Loss %", step=0.1) / 100
+
+// ==========================================
+// === CALCULATIONS ===
+// ==========================================
+// Hull MA Calculation
+hullMA = ta.wma(2 * ta.wma(src, maLength / 2) - ta.wma(src, maLength), math.round(math.sqrt(maLength)))
+
+// Trend Detection
+trendUp = hullMA > hullMA[1]
+trendDown = hullMA < hullMA[1]
+trendChangeUp = trendUp and not trendUp[1]
+trendChangeDown = trendDown and not trendDown[1]
+
+// MACD Confirmation
+[macdLine, signalLine, _] = ta.macd(close, fastMA, slowMA, signalLength)
+macdBullish = macdLine > macdLine[1]
+macdBearish = macdLine < macdLine[1]
+
+// ==========================================
+// === SIGNAL LOGIC ===
+// ==========================================
+// Entry logic from your original script
+buyCondition = trendChangeUp and macdBullish
+sellCondition = trendChangeDown and macdBearish
+
+// ==========================================
+// === STRATEGY EXECUTION (ENTRIES/EXITS) ===
+// ==========================================
+
+// 1. EXECUTE ENTRIES
+if (buyCondition)
+    strategy.entry("Long", strategy.long, comment="BUY")
+
+if (sellCondition)
+    strategy.entry("Short", strategy.short, comment="SELL")
+
+// 2. EXECUTE EXITS (TP/SL)
+// When in a Long position
+if (strategy.position_size > 0)
+    float longTP = strategy.position_avg_price * (1 + tpPercent)
+    float longSL = strategy.position_avg_price * (1 - slPercent)
+    strategy.exit("Exit Long", "Long", limit=longTP, stop=longSL, comment_loss="SL Hit", comment_profit="TP Hit")
+
+// When in a Short position
+if (strategy.position_size < 0)
+    float shortTP = strategy.position_avg_price * (1 - tpPercent)
+    float shortSL = strategy.position_avg_price * (1 + slPercent)
+    strategy.exit("Exit Short", "Short", limit=shortTP, stop=shortSL, comment_loss="SL Hit", comment_profit="TP Hit")
+
+// ==========================================
+// === PLOTTING & VISUALS ===
+// ==========================================
+// Plot Hull MA with color matching the trend
+maColor = trendUp ? color.green : color.red
+plot(hullMA, color=maColor, linewidth=3, title="Hull MA Trend")
+
+// Visual markers for signals
+plotshape(buyCondition, title="BUY Label", text="BUY", location=location.belowbar, style=shape.labelup, size=size.normal, color=color.new(color.green, 0), textcolor=color.white)
+plotshape(sellCondition, title="SELL Label", text="SELL", location=location.abovebar, style=shape.labeldown, size=size.normal, color=color.new(color.red, 0), textcolor=color.white)
+
+// Background highlighting based on position
+bgcolor(strategy.position_size > 0 ? color.new(color.green, 95) : strategy.position_size < 0 ? color.new(color.red, 95) : na)

@@ -1,0 +1,425 @@
+//@version=5
+indicator("VEERA'S INDICATOR V3", overlay=true, max_labels_count=500)
+
+// ══════════════════════════════════════════════════════════════
+// CORE SETTINGS
+// ══════════════════════════════════════════════════════════════
+maLength      = input.int(20, title="Hull MA Length", minval=1, group="Core Settings")
+src           = input(close, title="Source", group="Core Settings")
+fastMA        = input.int(12, title="MACD Fast Length", minval=2, group="Core Settings")
+slowMA        = input.int(26, title="MACD Slow Length", minval=7, group="Core Settings")
+signalLength  = input.int(9, title="MACD Signal Length", minval=1, group="Core Settings")
+
+// ══════════════════════════════════════════════════════════════
+// SCORING SYSTEM SETTINGS
+// ══════════════════════════════════════════════════════════════
+scoreMode     = input.string("Absolute", title="Scoring Mode", options=["Absolute", "Percentage"], group="Scoring System", tooltip="Absolute: score >= threshold. Percentage: score/enabled >= %")
+minScoreAbs   = input.int(3, title="Min Score (Absolute Mode)", minval=1, maxval=12, group="Scoring System", tooltip="Signal fires when score >= this value")
+minScorePct   = input.float(70.0, title="Min Score % (Percentage Mode)", minval=10, maxval=100, step=5, group="Scoring System", tooltip="Signal fires when score/enabledFilters >= this %")
+showDashboard = input.bool(true, title="Show Filter Dashboard", group="Scoring System")
+showStrength  = input.bool(true, title="Show Signal Strength on Labels", group="Scoring System")
+
+// ══════════════════════════════════════════════════════════════
+// FILTER 1: ADX TREND STRENGTH
+// ══════════════════════════════════════════════════════════════
+useF1         = input.bool(true, title="Enable ADX Filter", group="F1: ADX Trend Strength")
+f1_adxLen     = input.int(14, title="ADX Length", minval=1, group="F1: ADX Trend Strength")
+f1_threshold  = input.float(20.0, title="ADX Min Threshold", minval=1, step=1, group="F1: ADX Trend Strength")
+
+// ══════════════════════════════════════════════════════════════
+// FILTER 2: COOLDOWN PERIOD
+// ══════════════════════════════════════════════════════════════
+useF2         = input.bool(true, title="Enable Cooldown Filter", group="F2: Cooldown Period")
+f2_bars       = input.int(5, title="Min Bars Between Signals", minval=1, group="F2: Cooldown Period")
+
+// ══════════════════════════════════════════════════════════════
+// FILTER 3: ATR MOVEMENT
+// ══════════════════════════════════════════════════════════════
+useF3         = input.bool(true, title="Enable ATR Movement Filter", group="F3: ATR Movement")
+f3_atrLen     = input.int(14, title="ATR Length", minval=1, group="F3: ATR Movement")
+f3_mult       = input.float(0.5, title="ATR Multiplier", minval=0.1, step=0.1, group="F3: ATR Movement")
+
+// ══════════════════════════════════════════════════════════════
+// FILTER 4: VOLUME SPIKE
+// ══════════════════════════════════════════════════════════════
+useF4         = input.bool(true, title="Enable Volume Filter", group="F4: Volume Spike")
+f4_period     = input.int(20, title="Volume SMA Period", minval=1, group="F4: Volume Spike")
+f4_mult       = input.float(1.2, title="Volume Multiplier", minval=0.5, step=0.1, group="F4: Volume Spike")
+
+// ══════════════════════════════════════════════════════════════
+// FILTER 5: HIGHER TIMEFRAME TREND
+// ══════════════════════════════════════════════════════════════
+useF5         = input.bool(false, title="Enable HTF Trend Filter", group="F5: HTF Trend")
+f5_tf         = input.timeframe("60", title="Higher Timeframe", group="F5: HTF Trend")
+
+// ══════════════════════════════════════════════════════════════
+// FILTER 6: RSI ZONE
+// ══════════════════════════════════════════════════════════════
+useF6         = input.bool(false, title="Enable RSI Zone Filter", group="F6: RSI Zone")
+f6_len        = input.int(14, title="RSI Length", minval=1, group="F6: RSI Zone")
+f6_ob         = input.float(70.0, title="Overbought Level", minval=50, maxval=95, group="F6: RSI Zone")
+f6_os         = input.float(30.0, title="Oversold Level", minval=5, maxval=50, group="F6: RSI Zone")
+
+// ══════════════════════════════════════════════════════════════
+// FILTER 7: SUPERTREND
+// ══════════════════════════════════════════════════════════════
+useF7         = input.bool(false, title="Enable Supertrend Filter", group="F7: Supertrend")
+f7_atrLen     = input.int(10, title="Supertrend ATR Period", minval=1, group="F7: Supertrend")
+f7_mult       = input.float(3.0, title="Supertrend Multiplier", minval=0.5, step=0.5, group="F7: Supertrend")
+
+// ══════════════════════════════════════════════════════════════
+// FILTER 8: BOLLINGER SQUEEZE
+// ══════════════════════════════════════════════════════════════
+useF8         = input.bool(false, title="Enable BB Squeeze Filter", group="F8: Bollinger Squeeze")
+f8_len        = input.int(20, title="BB Length", minval=1, group="F8: Bollinger Squeeze")
+f8_squeezeMul = input.float(0.5, title="Squeeze Threshold (vs avg bandwidth)", minval=0.1, step=0.1, group="F8: Bollinger Squeeze", tooltip="Bandwidth < avg * this = squeeze. Lower = stricter")
+
+// ══════════════════════════════════════════════════════════════
+// FILTER 9: CHOPPINESS INDEX
+// ══════════════════════════════════════════════════════════════
+useF9         = input.bool(false, title="Enable Choppiness Filter", group="F9: Choppiness Index")
+f9_len        = input.int(14, title="CHOP Length", minval=1, group="F9: Choppiness Index")
+f9_threshold  = input.float(61.8, title="Choppy Threshold (below = trending)", minval=30, maxval=80, group="F9: Choppiness Index")
+
+// ══════════════════════════════════════════════════════════════
+// FILTER 10: EMA ALIGNMENT
+// ══════════════════════════════════════════════════════════════
+useF10        = input.bool(false, title="Enable EMA Alignment Filter", group="F10: EMA Alignment")
+f10_fast      = input.int(50, title="Fast EMA Length", minval=1, group="F10: EMA Alignment")
+f10_slow      = input.int(200, title="Slow EMA Length", minval=1, group="F10: EMA Alignment")
+
+// ══════════════════════════════════════════════════════════════
+// FILTER 11: VWAP POSITION
+// ══════════════════════════════════════════════════════════════
+useF11        = input.bool(false, title="Enable VWAP Filter", group="F11: VWAP Position")
+
+// ══════════════════════════════════════════════════════════════
+// FILTER 12: CANDLE PATTERN
+// ══════════════════════════════════════════════════════════════
+useF12        = input.bool(false, title="Enable Candle Pattern Filter", group="F12: Candle Pattern", tooltip="Looks for engulfing or pin bar patterns near signal")
+f12_lookback  = input.int(3, title="Pattern Lookback Bars", minval=1, maxval=10, group="F12: Candle Pattern")
+
+// ══════════════════════════════════════════════════════════════
+// CORE CALCULATIONS
+// ══════════════════════════════════════════════════════════════
+
+// Hull MA
+hullMA = ta.wma(2 * ta.wma(src, maLength / 2) - ta.wma(src, maLength), math.round(math.sqrt(maLength)))
+
+// Trend Detection
+trendUp = hullMA > hullMA[1]
+trendDown = hullMA < hullMA[1]
+trendChangeUp = trendUp and not trendUp[1]
+trendChangeDown = trendDown and not trendDown[1]
+
+// MACD
+[macdLine, signalLine, _] = ta.macd(close, fastMA, slowMA, signalLength)
+macdBullish = macdLine > macdLine[1]
+macdBearish = macdLine < macdLine[1]
+
+// Base conditions (Hull MA turn + MACD confirmation)
+buyCondition = trendChangeUp and macdBullish
+sellCondition = trendChangeDown and macdBearish
+
+// ══════════════════════════════════════════════════════════════
+// FILTER CALCULATIONS
+// ══════════════════════════════════════════════════════════════
+
+// --- F1: ADX ---
+[diPlus, diMinus, adx] = ta.dmi(f1_adxLen, f1_adxLen)
+f1_buyPass  = adx > f1_threshold
+f1_sellPass = adx > f1_threshold
+
+// --- F2: Cooldown ---
+var int lastSignalBarIndex = 0
+f2_pass = bar_index - lastSignalBarIndex >= f2_bars
+
+// --- F3: ATR Movement ---
+atrValue = ta.atr(f3_atrLen)
+var float hullAtLastSignal = na
+hullMovement = math.abs(hullMA - nz(hullAtLastSignal, hullMA))
+f3_pass = na(hullAtLastSignal) or hullMovement >= atrValue * f3_mult
+
+// --- F4: Volume ---
+avgVolume = ta.sma(volume, f4_period)
+f4_pass = volume >= avgVolume * f4_mult
+
+// --- F5: HTF Trend ---
+htfTrendUp = request.security(syminfo.tickerid, f5_tf, hullMA > hullMA[1], lookahead=barmerge.lookahead_off)
+f5_buyPass  = htfTrendUp
+f5_sellPass = not htfTrendUp
+
+// --- F6: RSI Zone ---
+rsiValue = ta.rsi(close, f6_len)
+f6_buyPass  = rsiValue < f6_ob    // Not overbought for buy
+f6_sellPass = rsiValue > f6_os    // Not oversold for sell
+
+// --- F7: Supertrend ---
+[stLine, stDir] = ta.supertrend(f7_mult, f7_atrLen)
+f7_buyPass  = stDir < 0   // Supertrend bullish
+f7_sellPass = stDir > 0   // Supertrend bearish
+
+// --- F8: Bollinger Squeeze ---
+bbBasis = ta.sma(close, f8_len)
+bbDev = ta.stdev(close, f8_len)
+bbWidth = (bbDev * 2) / bbBasis
+bbWidthAvg = ta.sma(bbWidth, f8_len)
+f8_pass = bbWidth >= bbWidthAvg * f8_squeezeMul   // NOT in squeeze
+
+// --- F9: Choppiness Index ---
+chopAtrSum = 0.0
+for i = 0 to f9_len - 1
+    chopAtrSum := chopAtrSum + ta.atr(1)[i]
+chopHighest = ta.highest(high, f9_len)
+chopLowest = ta.lowest(low, f9_len)
+chopRange = chopHighest - chopLowest
+chopIndex = chopRange > 0 ? 100 * math.log10(chopAtrSum / chopRange) / math.log10(f9_len) : 50
+f9_pass = chopIndex < f9_threshold   // Below threshold = trending
+
+// --- F10: EMA Alignment ---
+emaFast = ta.ema(close, f10_fast)
+emaSlow = ta.ema(close, f10_slow)
+f10_buyPass  = emaFast > emaSlow
+f10_sellPass = emaFast < emaSlow
+
+// --- F11: VWAP ---
+vwapValue = ta.vwap(hlc3)
+f11_buyPass  = close > vwapValue
+f11_sellPass = close < vwapValue
+
+// --- F12: Candle Pattern ---
+bodySize = math.abs(close - open)
+upperWick = high - math.max(open, close)
+lowerWick = math.min(open, close) - low
+
+// Bullish patterns (check current and lookback bars)
+bullishEngulfing = close > open and close[1] < open[1] and close > open[1] and open < close[1]
+bullishPinBar = lowerWick > bodySize * 2 and upperWick < bodySize * 0.5 and bodySize > 0
+
+// Bearish patterns
+bearishEngulfing = close < open and close[1] > open[1] and close < open[1] and open > close[1]
+bearishPinBar = upperWick > bodySize * 2 and lowerWick < bodySize * 0.5 and bodySize > 0
+
+// Check within lookback window
+var bool f12_buyFound = false
+var bool f12_sellFound = false
+f12_buyFound := false
+f12_sellFound := false
+for i = 0 to f12_lookback - 1
+    if bullishEngulfing[i] or bullishPinBar[i]
+        f12_buyFound := true
+    if bearishEngulfing[i] or bearishPinBar[i]
+        f12_sellFound := true
+
+f12_buyPass  = f12_buyFound
+f12_sellPass = f12_sellFound
+
+// ══════════════════════════════════════════════════════════════
+// CONFLUENCE SCORING
+// ══════════════════════════════════════════════════════════════
+
+// Count enabled filters
+enabledCount = (useF1 ? 1 : 0) + (useF2 ? 1 : 0) + (useF3 ? 1 : 0) + (useF4 ? 1 : 0) + (useF5 ? 1 : 0) + (useF6 ? 1 : 0) + (useF7 ? 1 : 0) + (useF8 ? 1 : 0) + (useF9 ? 1 : 0) + (useF10 ? 1 : 0) + (useF11 ? 1 : 0) + (useF12 ? 1 : 0)
+
+// Calculate BUY score
+buyScore = 0
+buyScore += (useF1 and f1_buyPass)   ? 1 : 0
+buyScore += (useF2 and f2_pass)      ? 1 : 0
+buyScore += (useF3 and f3_pass)      ? 1 : 0
+buyScore += (useF4 and f4_pass)      ? 1 : 0
+buyScore += (useF5 and f5_buyPass)   ? 1 : 0
+buyScore += (useF6 and f6_buyPass)   ? 1 : 0
+buyScore += (useF7 and f7_buyPass)   ? 1 : 0
+buyScore += (useF8 and f8_pass)      ? 1 : 0
+buyScore += (useF9 and f9_pass)      ? 1 : 0
+buyScore += (useF10 and f10_buyPass) ? 1 : 0
+buyScore += (useF11 and f11_buyPass) ? 1 : 0
+buyScore += (useF12 and f12_buyPass) ? 1 : 0
+
+// Calculate SELL score
+sellScore = 0
+sellScore += (useF1 and f1_sellPass)   ? 1 : 0
+sellScore += (useF2 and f2_pass)       ? 1 : 0
+sellScore += (useF3 and f3_pass)       ? 1 : 0
+sellScore += (useF4 and f4_pass)       ? 1 : 0
+sellScore += (useF5 and f5_sellPass)   ? 1 : 0
+sellScore += (useF6 and f6_sellPass)   ? 1 : 0
+sellScore += (useF7 and f7_sellPass)   ? 1 : 0
+sellScore += (useF8 and f8_pass)       ? 1 : 0
+sellScore += (useF9 and f9_pass)       ? 1 : 0
+sellScore += (useF10 and f10_sellPass) ? 1 : 0
+sellScore += (useF11 and f11_sellPass) ? 1 : 0
+sellScore += (useF12 and f12_sellPass) ? 1 : 0
+
+// Determine if score meets threshold
+buyScorePct  = enabledCount > 0 ? (buyScore / enabledCount) * 100 : 0
+sellScorePct = enabledCount > 0 ? (sellScore / enabledCount) * 100 : 0
+
+buyScoreOK  = enabledCount == 0 or (scoreMode == "Absolute" ? buyScore >= minScoreAbs : buyScorePct >= minScorePct)
+sellScoreOK = enabledCount == 0 or (scoreMode == "Absolute" ? sellScore >= minScoreAbs : sellScorePct >= minScorePct)
+
+// ══════════════════════════════════════════════════════════════
+// FINAL SIGNAL LOGIC
+// ══════════════════════════════════════════════════════════════
+
+// Prevent consecutive same-direction signals
+var int lastSignal = 0
+
+filteredBuy  = buyCondition and buyScoreOK and lastSignal != 1
+filteredSell = sellCondition and sellScoreOK and lastSignal != -1
+
+// Determine signal strength
+buyStrong  = filteredBuy and enabledCount > 0 and buyScorePct >= 80
+sellStrong = filteredSell and enabledCount > 0 and sellScorePct >= 80
+
+// Update state
+if filteredBuy
+    lastSignal := 1
+    lastSignalBarIndex := bar_index
+    hullAtLastSignal := hullMA
+
+if filteredSell
+    lastSignal := -1
+    lastSignalBarIndex := bar_index
+    hullAtLastSignal := hullMA
+
+// ══════════════════════════════════════════════════════════════
+// PLOTTING
+// ══════════════════════════════════════════════════════════════
+
+// Hull MA
+maColor = trendUp ? color.green : color.red
+plot(hullMA, color=maColor, linewidth=3, title="Hull MA Trend")
+
+// Supertrend line (if enabled)
+plot(useF7 ? stLine : na, color=stDir < 0 ? color.green : color.red, linewidth=1, title="Supertrend", style=plot.style_linebr)
+
+// EMA lines (if enabled)
+plot(useF10 ? emaFast : na, color=color.new(color.blue, 50), linewidth=1, title="Fast EMA")
+plot(useF10 ? emaSlow : na, color=color.new(color.purple, 50), linewidth=1, title="Slow EMA")
+
+// VWAP (if enabled)
+plot(useF11 ? vwapValue : na, color=color.new(color.orange, 50), linewidth=1, title="VWAP", style=plot.style_circles)
+
+// Signal labels with strength info
+buyLabelText  = showStrength and enabledCount > 0 ? "BUY (" + str.tostring(buyScore) + "/" + str.tostring(enabledCount) + ")" : "BUY"
+sellLabelText = showStrength and enabledCount > 0 ? "SELL (" + str.tostring(sellScore) + "/" + str.tostring(enabledCount) + ")" : "SELL"
+
+// Strong BUY
+plotshape(filteredBuy and buyStrong, title="STRONG BUY", text="STRONG\nBUY", location=location.belowbar, style=shape.labelup, size=size.large, color=color.new(#00C853, 0), textcolor=color.white)
+// Normal BUY
+plotshape(filteredBuy and not buyStrong, title="BUY", text="BUY", location=location.belowbar, style=shape.labelup, size=size.normal, color=color.new(color.green, 0), textcolor=color.white)
+
+// Strong SELL
+plotshape(filteredSell and sellStrong, title="STRONG SELL", text="STRONG\nSELL", location=location.abovebar, style=shape.labeldown, size=size.large, color=color.new(#D50000, 0), textcolor=color.white)
+// Normal SELL
+plotshape(filteredSell and not sellStrong, title="SELL", text="SELL", location=location.abovebar, style=shape.labeldown, size=size.normal, color=color.new(color.red, 0), textcolor=color.white)
+
+// Background
+bgColor = trendUp ? color.new(color.green, 90) : color.new(color.red, 90)
+bgcolor(bgColor, title="Trend Background")
+
+// ══════════════════════════════════════════════════════════════
+// DASHBOARD TABLE
+// ══════════════════════════════════════════════════════════════
+if showDashboard and barstate.islast
+    var table dash = table.new(position.top_right, 3, 15, bgcolor=color.new(color.black, 20), border_color=color.gray, border_width=1)
+
+    // Header
+    table.cell(dash, 0, 0, "Filter", text_color=color.white, text_size=size.small, bgcolor=color.new(color.gray, 30))
+    table.cell(dash, 1, 0, "BUY", text_color=color.white, text_size=size.small, bgcolor=color.new(color.gray, 30))
+    table.cell(dash, 2, 0, "SELL", text_color=color.white, text_size=size.small, bgcolor=color.new(color.gray, 30))
+
+    row = 1
+
+    if useF1
+        table.cell(dash, 0, row, "ADX (" + str.tostring(adx, "#.0") + ")", text_color=color.white, text_size=size.tiny)
+        table.cell(dash, 1, row, f1_buyPass ? "PASS" : "FAIL", text_color=f1_buyPass ? color.green : color.red, text_size=size.tiny)
+        table.cell(dash, 2, row, f1_sellPass ? "PASS" : "FAIL", text_color=f1_sellPass ? color.green : color.red, text_size=size.tiny)
+        row += 1
+
+    if useF2
+        table.cell(dash, 0, row, "Cooldown", text_color=color.white, text_size=size.tiny)
+        table.cell(dash, 1, row, f2_pass ? "PASS" : "FAIL", text_color=f2_pass ? color.green : color.red, text_size=size.tiny)
+        table.cell(dash, 2, row, f2_pass ? "PASS" : "FAIL", text_color=f2_pass ? color.green : color.red, text_size=size.tiny)
+        row += 1
+
+    if useF3
+        table.cell(dash, 0, row, "ATR Move", text_color=color.white, text_size=size.tiny)
+        table.cell(dash, 1, row, f3_pass ? "PASS" : "FAIL", text_color=f3_pass ? color.green : color.red, text_size=size.tiny)
+        table.cell(dash, 2, row, f3_pass ? "PASS" : "FAIL", text_color=f3_pass ? color.green : color.red, text_size=size.tiny)
+        row += 1
+
+    if useF4
+        table.cell(dash, 0, row, "Volume", text_color=color.white, text_size=size.tiny)
+        table.cell(dash, 1, row, f4_pass ? "PASS" : "FAIL", text_color=f4_pass ? color.green : color.red, text_size=size.tiny)
+        table.cell(dash, 2, row, f4_pass ? "PASS" : "FAIL", text_color=f4_pass ? color.green : color.red, text_size=size.tiny)
+        row += 1
+
+    if useF5
+        table.cell(dash, 0, row, "HTF Trend", text_color=color.white, text_size=size.tiny)
+        table.cell(dash, 1, row, f5_buyPass ? "PASS" : "FAIL", text_color=f5_buyPass ? color.green : color.red, text_size=size.tiny)
+        table.cell(dash, 2, row, f5_sellPass ? "PASS" : "FAIL", text_color=f5_sellPass ? color.green : color.red, text_size=size.tiny)
+        row += 1
+
+    if useF6
+        table.cell(dash, 0, row, "RSI (" + str.tostring(rsiValue, "#.0") + ")", text_color=color.white, text_size=size.tiny)
+        table.cell(dash, 1, row, f6_buyPass ? "PASS" : "FAIL", text_color=f6_buyPass ? color.green : color.red, text_size=size.tiny)
+        table.cell(dash, 2, row, f6_sellPass ? "PASS" : "FAIL", text_color=f6_sellPass ? color.green : color.red, text_size=size.tiny)
+        row += 1
+
+    if useF7
+        table.cell(dash, 0, row, "Supertrend", text_color=color.white, text_size=size.tiny)
+        table.cell(dash, 1, row, f7_buyPass ? "PASS" : "FAIL", text_color=f7_buyPass ? color.green : color.red, text_size=size.tiny)
+        table.cell(dash, 2, row, f7_sellPass ? "PASS" : "FAIL", text_color=f7_sellPass ? color.green : color.red, text_size=size.tiny)
+        row += 1
+
+    if useF8
+        table.cell(dash, 0, row, "BB Squeeze", text_color=color.white, text_size=size.tiny)
+        table.cell(dash, 1, row, f8_pass ? "PASS" : "FAIL", text_color=f8_pass ? color.green : color.red, text_size=size.tiny)
+        table.cell(dash, 2, row, f8_pass ? "PASS" : "FAIL", text_color=f8_pass ? color.green : color.red, text_size=size.tiny)
+        row += 1
+
+    if useF9
+        table.cell(dash, 0, row, "Choppiness (" + str.tostring(chopIndex, "#.0") + ")", text_color=color.white, text_size=size.tiny)
+        table.cell(dash, 1, row, f9_pass ? "PASS" : "FAIL", text_color=f9_pass ? color.green : color.red, text_size=size.tiny)
+        table.cell(dash, 2, row, f9_pass ? "PASS" : "FAIL", text_color=f9_pass ? color.green : color.red, text_size=size.tiny)
+        row += 1
+
+    if useF10
+        table.cell(dash, 0, row, "EMA Align", text_color=color.white, text_size=size.tiny)
+        table.cell(dash, 1, row, f10_buyPass ? "PASS" : "FAIL", text_color=f10_buyPass ? color.green : color.red, text_size=size.tiny)
+        table.cell(dash, 2, row, f10_sellPass ? "PASS" : "FAIL", text_color=f10_sellPass ? color.green : color.red, text_size=size.tiny)
+        row += 1
+
+    if useF11
+        table.cell(dash, 0, row, "VWAP", text_color=color.white, text_size=size.tiny)
+        table.cell(dash, 1, row, f11_buyPass ? "PASS" : "FAIL", text_color=f11_buyPass ? color.green : color.red, text_size=size.tiny)
+        table.cell(dash, 2, row, f11_sellPass ? "PASS" : "FAIL", text_color=f11_sellPass ? color.green : color.red, text_size=size.tiny)
+        row += 1
+
+    if useF12
+        table.cell(dash, 0, row, "Candle Pattern", text_color=color.white, text_size=size.tiny)
+        table.cell(dash, 1, row, f12_buyPass ? "PASS" : "FAIL", text_color=f12_buyPass ? color.green : color.red, text_size=size.tiny)
+        table.cell(dash, 2, row, f12_sellPass ? "PASS" : "FAIL", text_color=f12_sellPass ? color.green : color.red, text_size=size.tiny)
+        row += 1
+
+    // Score summary row
+    table.cell(dash, 0, row, "SCORE", text_color=color.yellow, text_size=size.small, bgcolor=color.new(color.gray, 30))
+    table.cell(dash, 1, row, str.tostring(buyScore) + "/" + str.tostring(enabledCount), text_color=buyScoreOK ? color.green : color.red, text_size=size.small, bgcolor=color.new(color.gray, 30))
+    table.cell(dash, 2, row, str.tostring(sellScore) + "/" + str.tostring(enabledCount), text_color=sellScoreOK ? color.green : color.red, text_size=size.small, bgcolor=color.new(color.gray, 30))
+
+    // Mode info
+    row += 1
+    modeText = scoreMode == "Absolute" ? "Min: " + str.tostring(minScoreAbs) : "Min: " + str.tostring(minScorePct, "#") + "%"
+    table.cell(dash, 0, row, modeText, text_color=color.gray, text_size=size.tiny)
+    table.cell(dash, 1, row, str.tostring(buyScorePct, "#") + "%", text_color=color.gray, text_size=size.tiny)
+    table.cell(dash, 2, row, str.tostring(sellScorePct, "#") + "%", text_color=color.gray, text_size=size.tiny)
+
+// ══════════════════════════════════════════════════════════════
+// ALERTS
+// ══════════════════════════════════════════════════════════════
+alertcondition(filteredBuy and buyStrong, title="Strong Buy Alert", message="V3 STRONG BUY — High confluence")
+alertcondition(filteredBuy and not buyStrong, title="Buy Alert", message="V3 BUY Signal")
+alertcondition(filteredSell and sellStrong, title="Strong Sell Alert", message="V3 STRONG SELL — High confluence")
+alertcondition(filteredSell and not sellStrong, title="Sell Alert", message="V3 SELL Signal")
